@@ -1,6 +1,8 @@
 package com.personal.uangkasmanagement
 
 import android.content.ContentValues
+import android.content.Context
+import android.content.Intent
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -9,6 +11,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import java.text.NumberFormat
@@ -16,8 +19,14 @@ import java.time.LocalDate
 import java.util.Locale
 
 data class Dues(val amount: Long, val weekly: Boolean, val start: String)
-data class Payment(val id: Long, val amount: Long, val date: String, val note: String) {
-    val receipt get() = "KAS-%04d".format(id)
+data class Payment(
+    val id: Long,
+    val amount: Long,
+    val date: String,
+    val note: String,
+    val receiptNo: Long = id
+) {
+    val receipt get() = "KAS-%04d".format(if (receiptNo > 0) receiptNo else id)
 }
 
 fun rupiah(value: Long): String = NumberFormat.getCurrencyInstance(Locale.forLanguageTag("id-ID"))
@@ -25,10 +34,32 @@ fun rupiah(value: Long): String = NumberFormat.getCurrencyInstance(Locale.forLan
 
 fun isDate(text: String) = runCatching { LocalDate.parse(text) }.isSuccess
 
+fun shareText(context: Context, text: String, recipientPhone: String = "") {
+    val intent = Intent(Intent.ACTION_SEND).apply {
+        type = "text/plain"
+        putExtra(Intent.EXTRA_TEXT, text)
+        if (recipientPhone.isNotBlank()) {
+            val cleanPhone = recipientPhone.replace(Regex("[^0-9]"), "")
+            `package` = "com.whatsapp"
+            putExtra("jid", "$cleanPhone@s.whatsapp.net")
+        }
+    }
+    try {
+        context.startActivity(intent)
+    } catch (_: Exception) {
+        // Fallback to standard Android share sheet if WhatsApp is not installed or package target fails
+        val fallback = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, text)
+        }
+        context.startActivity(Intent.createChooser(fallback, "Bagikan via"))
+    }
+}
+
 fun Db.dues(classId: Long): Dues =
     readableDatabase.rawQuery("SELECT dues, weekly, start FROM classes WHERE id = $classId", null).use {
-        it.moveToFirst()
-        Dues(it.getLong(0), it.getInt(1) == 1, it.getString(2))
+        if (it.moveToFirst()) Dues(it.getLong(0), it.getInt(1) == 1, it.getString(2))
+        else Dues(0, true, "")
     }
 
 fun Db.saveDues(classId: Long, dues: Dues) {
@@ -41,21 +72,37 @@ fun Db.saveDues(classId: Long, dues: Dues) {
 }
 
 fun Db.payments(memberId: Long): List<Payment> = readableDatabase.rawQuery(
-    "SELECT id, amount, date, note FROM payments WHERE member_id = $memberId ORDER BY date DESC, id DESC", null
+    "SELECT id, amount, date, note, receipt_no FROM payments WHERE member_id = $memberId ORDER BY date DESC, id DESC", null
 ).use { c ->
     buildList {
-        while (c.moveToNext()) add(Payment(c.getLong(0), c.getLong(1), c.getString(2), c.getString(3)))
+        while (c.moveToNext()) {
+            val rNo = c.getLong(4)
+            add(Payment(c.getLong(0), c.getLong(1), c.getString(2), c.getString(3), if (rNo > 0) rNo else c.getLong(0)))
+        }
     }
 }
 
 fun Db.addPayment(memberId: Long, amount: Long, date: String, note: String) {
+    val nextSeq = writableDatabase.insert("receipt_seq", null, ContentValues()).let { seq ->
+        if (seq != -1L) seq else (readableDatabase.rawQuery("SELECT MAX(id) FROM payments", null).use { if (it.moveToFirst()) it.getLong(0) + 1 else 1 })
+    }
     val values = ContentValues().apply {
         put("member_id", memberId)
         put("amount", amount)
         put("date", date)
         put("note", note.trim())
+        put("receipt_no", nextSeq)
     }
     writableDatabase.insert("payments", null, values)
+}
+
+fun Db.updatePayment(id: Long, amount: Long, date: String, note: String) {
+    val values = ContentValues().apply {
+        put("amount", amount)
+        put("date", date)
+        put("note", note.trim())
+    }
+    writableDatabase.update("payments", values, "id = $id", null)
 }
 
 fun Db.deletePayment(id: Long) {
@@ -118,12 +165,14 @@ fun DuesButton(db: Db, kelas: Item) {
 
 @Composable
 fun PaymentScreen(db: Db, kelas: Item, member: Item, onBack: () -> Unit) {
+    var editingPayment by remember { mutableStateOf<Payment?>(null) }
     var adding by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf<Payment?>(null) }
     var version by remember { mutableIntStateOf(0) }
     val payments = remember(member.id, version) { db.payments(member.id) }
     val dues = remember(kelas.id) { db.dues(kelas.id) }
     val total = payments.sumOf { it.amount }
+    val context = LocalContext.current
 
     BackHandler(onBack = onBack)
 
@@ -140,9 +189,20 @@ fun PaymentScreen(db: Db, kelas: Item, member: Item, onBack: () -> Unit) {
             items(payments) { p ->
                 Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
                     Column(Modifier.padding(12.dp)) {
-                        Text("${p.receipt}  •  ${rupiah(p.amount)}")
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("${p.receipt}  •  ${rupiah(p.amount)}", style = MaterialTheme.typography.titleMedium)
+                            IconButton(onClick = {
+                                val msg = "TANDA TERIMA KAS\nNomor: ${p.receipt}\nNama: ${member.name}\nJumlah: ${rupiah(p.amount)}\nTanggal: ${p.date}\nKeterangan: ${p.note.ifEmpty { "-" }}"
+                                shareText(context, msg, member.number)
+                            }) {
+                                Text("💬", style = MaterialTheme.typography.titleMedium)
+                            }
+                        }
                         Text(if (p.note.isEmpty()) p.date else "${p.date}  •  ${p.note}")
-                        TextButton({ deleting = p }) { Text("Hapus") }
+                        Row {
+                            TextButton({ editingPayment = p }) { Text("Ubah") }
+                            TextButton({ deleting = p }) { Text("Hapus") }
+                        }
                     }
                 }
             }
@@ -157,7 +217,7 @@ fun PaymentScreen(db: Db, kelas: Item, member: Item, onBack: () -> Unit) {
         var note by remember { mutableStateOf("") }
         AlertDialog(
             onDismissRequest = { adding = false },
-            title = { Text("Pembayaran") },
+            title = { Text("Pembayaran Baru") },
             text = {
                 Column {
                     NumberField(amount, "Jumlah (Rp)") { amount = it }
@@ -179,10 +239,39 @@ fun PaymentScreen(db: Db, kelas: Item, member: Item, onBack: () -> Unit) {
         )
     }
 
+    editingPayment?.let { p ->
+        var amount by remember { mutableStateOf(p.amount.toString()) }
+        var date by remember { mutableStateOf(p.date) }
+        var note by remember { mutableStateOf(p.note) }
+        AlertDialog(
+            onDismissRequest = { editingPayment = null },
+            title = { Text("Ubah ${p.receipt}") },
+            text = {
+                Column {
+                    NumberField(amount, "Jumlah (Rp)") { amount = it }
+                    OutlinedTextField(date, { date = it }, label = { Text("Tanggal (YYYY-MM-DD)") })
+                    OutlinedTextField(note, { note = it }, label = { Text("Catatan") })
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        db.updatePayment(p.id, amount.toLong(), date, note)
+                        version++
+                        editingPayment = null
+                    },
+                    enabled = (amount.toLongOrNull() ?: 0) > 0 && isDate(date)
+                ) { Text("Simpan") }
+            },
+            dismissButton = { TextButton({ editingPayment = null }) { Text("Batal") } }
+        )
+    }
+
     deleting?.let { p ->
         AlertDialog(
             onDismissRequest = { deleting = null },
             title = { Text("Hapus ${p.receipt}?") },
+            text = { Text("Data pembayaran ini akan dihapus secara permanen.") },
             confirmButton = {
                 TextButton({
                     db.deletePayment(p.id)
