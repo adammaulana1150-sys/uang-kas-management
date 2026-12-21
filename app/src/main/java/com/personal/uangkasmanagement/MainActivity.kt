@@ -22,6 +22,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.personal.uangkasmanagement.ui.theme.UangKasManagementTheme
+import java.time.LocalDate
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -269,6 +270,19 @@ fun App(db: Db) {
                                         ) {
                                             Text(item.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                                             if (item.number.isNotEmpty()) Text("No. ${item.number}", style = MaterialTheme.typography.bodySmall)
+                                        }
+                                        if (dues.amount > 0) {
+                                            FilledTonalButton(
+                                                onClick = {
+                                                    db.addPayment(item.id, dues.amount, LocalDate.now().toString(), "Bayar 1 Klik")
+                                                    version++
+                                                    Toast.makeText(context, "⚡ Pembayaran ${rupiah(dues.amount)} (${item.name}) dicatat!", Toast.LENGTH_SHORT).show()
+                                                },
+                                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                                            ) {
+                                                Text("⚡ +${rupiah(dues.amount)}")
+                                            }
+                                            Spacer(Modifier.width(4.dp))
                                         }
                                         TextButton({ editing = item }) { Text("Ubah") }
                                         TextButton({ deleting = item }) { Text("Hapus") }

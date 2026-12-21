@@ -3,6 +3,7 @@ package com.personal.uangkasmanagement
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -47,7 +48,6 @@ fun shareText(context: Context, text: String, recipientPhone: String = "") {
     try {
         context.startActivity(intent)
     } catch (_: Exception) {
-        // Fallback to standard Android share sheet if WhatsApp is not installed or package target fails
         val fallback = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
             putExtra(Intent.EXTRA_TEXT, text)
@@ -208,7 +208,27 @@ fun PaymentScreen(db: Db, kelas: Item, member: Item, onBack: () -> Unit) {
             }
         }
 
-        Button({ adding = true }, Modifier.fillMaxWidth()) { Text("Tambah Pembayaran") }
+        Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (dues.amount > 0) {
+                Button(
+                    onClick = {
+                        db.addPayment(member.id, dues.amount, LocalDate.now().toString(), "Bayar 1 Klik")
+                        version++
+                        Toast.makeText(context, "⚡ Pembayaran ${rupiah(dues.amount)} dicatat!", Toast.LENGTH_SHORT).show()
+                    },
+                    modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary)
+                ) {
+                    Text("⚡ Bayar 1x (${rupiah(dues.amount)})")
+                }
+            }
+            OutlinedButton(
+                onClick = { adding = true },
+                modifier = if (dues.amount > 0) Modifier.weight(1f) else Modifier.fillMaxWidth()
+            ) {
+                Text("Tambah Manual")
+            }
+        }
     }
 
     if (adding) {
