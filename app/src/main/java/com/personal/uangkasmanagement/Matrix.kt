@@ -13,6 +13,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -139,7 +140,7 @@ fun LegendItem(symbol: String, label: String, color: Color) {
 }
 
 @Composable
-fun PaymentMatrixTable(db: Db, classId: Long, members: List<Item>, dues: Dues) {
+fun PaymentMatrixTable(db: Db, classId: Long, members: List<Item>, dues: Dues, searchQuery: String = "", selectedStatusFilter: StatusType? = null) {
     if (dues.amount <= 0 || !isDate(dues.start)) {
         Box(Modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.Center) {
             Text(
@@ -151,9 +152,14 @@ fun PaymentMatrixTable(db: Db, classId: Long, members: List<Item>, dues: Dues) {
         return
     }
 
-    if (members.isEmpty()) {
+    val filteredMembers = remember(members, searchQuery) {
+        if (searchQuery.isBlank()) members
+        else members.filter { it.name.contains(searchQuery, ignoreCase = true) || it.number.contains(searchQuery, ignoreCase = true) }
+    }
+
+    if (filteredMembers.isEmpty()) {
         Box(Modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.Center) {
-            Text("Belum ada anggota di kelas ini.")
+            Text(if (searchQuery.isBlank()) "Belum ada anggota di kelas ini." else "Tidak ada anggota yang cocok dengan pencarian.")
         }
         return
     }
@@ -209,7 +215,7 @@ fun PaymentMatrixTable(db: Db, classId: Long, members: List<Item>, dues: Dues) {
                         .weight(1f)
                         .verticalScroll(verticalScrollState)
                 ) {
-                    members.forEach { member ->
+                    filteredMembers.forEach { member ->
                         Box(
                             Modifier
                                 .height(44.dp)
@@ -265,16 +271,19 @@ fun PaymentMatrixTable(db: Db, classId: Long, members: List<Item>, dues: Dues) {
                         .weight(1f)
                         .verticalScroll(verticalScrollState)
                 ) {
-                    members.forEach { member ->
+                    filteredMembers.forEach { member ->
                         val totalPaid = memberPayments[member.id] ?: 0L
                         Row {
                             periods.forEach { period ->
                                 val status = getCellStatus(totalPaid, dues.amount, period.index, period.isDue)
+                                val matchesFilter = selectedStatusFilter == null || status.type == selectedStatusFilter
+                                val cellBg = if (matchesFilter) status.bgColor else status.bgColor.copy(alpha = 0.3f)
+
                                 Box(
                                     Modifier
                                         .width(64.dp)
                                         .height(44.dp)
-                                        .background(status.bgColor)
+                                        .background(cellBg)
                                         .border(0.5.dp, MaterialTheme.colorScheme.outlineVariant),
                                     contentAlignment = Alignment.Center
                                 ) {
@@ -283,13 +292,13 @@ fun PaymentMatrixTable(db: Db, classId: Long, members: List<Item>, dues: Dues) {
                                             status.symbol,
                                             style = MaterialTheme.typography.bodyMedium,
                                             fontWeight = FontWeight.Bold,
-                                            color = status.textColor
+                                            color = if (matchesFilter) status.textColor else status.textColor.copy(alpha = 0.4f)
                                         )
                                         if (status.label.isNotEmpty() && status.type == StatusType.PARTIAL) {
                                             Text(
                                                 status.label,
                                                 style = MaterialTheme.typography.labelSmall,
-                                                color = status.textColor,
+                                                color = if (matchesFilter) status.textColor else status.textColor.copy(alpha = 0.4f),
                                                 maxLines = 1
                                             )
                                         }
@@ -306,6 +315,7 @@ fun PaymentMatrixTable(db: Db, classId: Long, members: List<Item>, dues: Dues) {
 
 @Composable
 fun ArrearsScreen(db: Db, classId: Long, members: List<Item>, dues: Dues) {
+    val context = LocalContext.current
     if (dues.amount <= 0 || !isDate(dues.start)) {
         Box(Modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.Center) {
             Text(
@@ -374,12 +384,20 @@ fun ArrearsScreen(db: Db, classId: Long, members: List<Item>, dues: Dues) {
                                     style = MaterialTheme.typography.labelSmall
                                 )
                             }
-                            Text(
-                                rupiah(item.arrearsAmount),
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.error
-                            )
+                            Column(horizontalAlignment = Alignment.End) {
+                                Text(
+                                    rupiah(item.arrearsAmount),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.error
+                                )
+                                IconButton(onClick = {
+                                    val msg = "PENGINGAT TUNGGAKAN IURAN\nNama: ${item.member.name}\nMenunggak: ${item.periodsBehind} $unit\nTotal Tunggakan: ${rupiah(item.arrearsAmount)}"
+                                    shareText(context, msg, item.member.number)
+                                }) {
+                                    Text("💬", style = MaterialTheme.typography.titleMedium)
+                                }
+                            }
                         }
                     }
                 }
