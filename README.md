@@ -144,7 +144,7 @@ The optional PIN is stored locally using a SHA-256 hash with a random salt. A PI
 
 The main screen shows the available classes or organizations and allows quick access to member management.
 
-![Uang Kas Management class list](docs/screenshots/uang%20kas%20management%20ss.jpeg)
+<img src="docs/screenshots/uang%20kas%20management%20ss.jpeg" alt="Uang Kas Management class list" width="360">
 
 ## Architecture Overview
 
