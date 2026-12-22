@@ -140,9 +140,11 @@ The optional PIN is stored locally using a SHA-256 hash with a random salt. A PI
 
 ## Screenshots
 
-<!-- TODO: Add screenshots of the class list, payment matrix, arrears view, expense summary, and PIN screen. -->
+### Class and Organization List
 
-Add screenshots to `docs/screenshots/` and verify that they do not contain private member data.
+The main screen shows the available classes or organizations and allows quick access to member management.
+
+![Uang Kas Management class list](docs/screenshots/uang%20kas%20management%20ss.jpeg)
 
 ## Architecture Overview
 
