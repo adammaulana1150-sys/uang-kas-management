@@ -13,3 +13,20 @@
 .externalNativeBuild
 .cxx
 local.properties
+
+# Android build and release artifacts
+/app/build/
+/app/release/*.apk
+/app/release/*.aab
+/app/release/output-metadata.json
+/app/release/mapping.txt
+*.apk
+*.aab
+*.ap_
+*.dex
+
+# Signing material and secrets
+*.jks
+*.keystore
+keystore.properties
+google-services.json
